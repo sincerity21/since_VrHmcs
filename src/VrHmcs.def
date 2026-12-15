@@ -1,0 +1,9 @@
+LIBRARY VrHmcs
+EXPORTS
+    VrHmcs_Init
+    VrHmcs_Shutdown
+    VrHmcs_Reload
+    VrHmcs_GetStatus
+    luaopen_VrHmcs
+    lua_VrHmcs_Reload
+    lua_VrHmcs_Status
