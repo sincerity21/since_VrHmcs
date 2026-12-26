@@ -1,42 +1,131 @@
-# VrHmcs — VR Helmet-Mounted Cueing System (HMCS) for Ace Combat 7
+# VrHmcs (`since_VrHmcs`) — VR Helmet-Mounted Cueing System (HMCS) for Ace Combat 7
 
-**VrHmcs** brings F-35 / JHMCS helmet-tracked off-boresight targeting and guidance to **Ace Combat 7: Skies Unknown** in VR (UEVR), controlled by a customizable weapon whitelist in `VrHmcs.ini`.
+Self-contained Win64 C++ runtime mod (UE4SS v3 native DLL + thin Lua shim + UEVR stereo-pose plugin) for *Ace Combat 7: Skies Unknown* (November 2022 build: `TimeDateStamp = 0x6362748E`, `SizeOfImage = 0x0441A000`, PDB GUID `BFEE1AE9FC774087834E9CCE6D7D07CA-1`).
 
-Look at any air or ground target in VR to lock on off-boresight with single-lock missiles (`QAAM`, `MSL`, `LAAM`, `LASM`, etc.), multi-lock salvo weapons (`4AAM`, `6AAM`, `8AAM`, `4AGM`, `8AGM`, `ADMM`), semi-active weapons (`SAAM`, `TGTP`), and custom add-on lock-on SPWs.
+**VrHmcs v1.0.0** brings an **F-35 / JHMCS-style Helmet-Mounted Cueing System** to Ace Combat 7 in VR (**UEVR**), controlled by a customizable weapon whitelist in `VrHmcs.ini`. Look at any air or ground target through your VR headset to lock on and fire off-boresight across single-lock missiles (`QAAM`, `MSL`, `LAAM`, `LASM`, etc.), multi-lock salvos (`4AAM`, `6AAM`, `8AAM`, `4AGM`, `8AGM`, `ADMM`), semi-active weapons (`SAAM`, `TGTP`), and custom add-on lock-on SPWs.
+
+- **5 hooks total** (`0x0081BAE0`, `0x00876710`, `0x004C4CB0`, `0x004C4DD0`, `0x008A3820`), strict two-phase W^X trampoline pool, static CRT (`/MT`), imports **only `KERNEL32.dll`** in both `VrHmcs.dll` and `VrHmcs_uevr.dll`.
+- **Zero overlap** with `TrueOrdnance`, `UniversalPSM`, `UnifiedTargetMnK`, `RuntimeAudioLoader`, or `SkipIntro`.
+- **Safe flatscreen fallback:** If UEVR is not injected (or HMD poses go stale), AC7 runs 100% vanilla. Zero game-file or save-data mutations.
+
+---
 
 ## Features
-- **Whitelist-driven:** Choose individual weapons (`SAAM, QAAM`), group presets (`ALL_AAM`, `ALL_AGM`, `ALL_SPW`, `ALL_LOCKON`), exclusions (`ALL_SPW, -LAAM`), raw `EWeaponID`s, or custom add-on SPW short names (`LSWM`, `HPM`, etc.).
-- **High Off-Boresight (HOBS) Launch Assist (`HobsLaunchAssist=auto`):** Prevents fire-and-forget missiles launched off-boresight from immediately dropping lock off the wing rail, then automatically restores AC7's strict vanilla missile seeker cone once the missile turns onto the target. Never affects AI missiles.
-- **Full SAAM / TGTP Mid-Flight HMD Guidance:** Keeps semi-active guidance locked to your gaze even if you switch back to `MSL` mid-flight.
-- **UEVR `UI_FollowView=true` 3D HUD Reticle:** Projects and orients the 3D SAAM/TGTP circle cleanly to your HMD view basis, plus an optional `DrawLockonReticle=1` HMCS seeker ring for non-SAAM whitelisted lock-on weapons (turns red on lock).
-- **Live Hot-Reload:** Edit `VrHmcs.ini` mid-mission and run `vrhmcs_reload` in the UE4SS console (or `vrhmcs_status` to dump telemetry to `VrHmcs.log`).
-- **Safe Desktop Fallback:** If UEVR is not injected, the game runs 100% vanilla.
-- **Backwards-Compatible Pose Channel:** Reads `Local\VrHmcsPose_v1` from `VrHmcs_uevr.dll`, with automatic fallback to `Local\VrHmdSaamPose_v1`.
+
+- **Look-to-Lock Off-Boresight Targeting (Whitelist-Driven):** Ships with `SAAM, QAAM` enabled by default and supports individual stock weapons, presets (`ALL_AAM`, `ALL_AGM`, `ALL_SPW`, `ALL_LOCKON`), `-` exclusions (e.g. `ALL_SPW, -LAAM`), raw numeric `EWeaponID`s, and custom add-on SPW short names (`LSWM`, `HPM`, etc.).
+- **High Off-Boresight (HOBS) Launch Assist (`HobsLaunchAssist = auto`):** Temporarily widens `MaxHomingAngle` off the rail so off-boresight fire-and-forget launches do not immediately drop lock, then restores AC7's strict vanilla seeker cone once the missile turns onto its target. Never affects AI missiles.
+- **Full SAAM / TGTP Mid-Flight HMD Guidance:** Keeps semi-active guidance tracking your headset gaze even if you switch back to `MSL` while the missile is in flight.
+- **VR 3D HUD Reticle (`UI_FollowView=true`):** Orients the 3D SAAM/TGTP targeting circle to your HMD view basis (`HudCircleMode = hmd`), plus an optional 3D HMCS seeker ring (`DrawLockonReticle = 1`, turns red on lock) for other whitelisted lock-on weapons.
+- **Lock-Free Pose Channel & Live Reload:** `VrHmcs_uevr.dll` publishes post-stereo HMD world poses over an even/odd seqlock (`Local\VrHmcsPose_v1`, read-only `FILE_MAP_READ` on the game side), and `VrHmcs.ini` reloads live mid-mission via `vrhmcs_reload`.
+
+---
 
 ## Requirements
-- **Ace Combat 7: Skies Unknown** (Steam November 2022 build)
-- **UE4SS** (x64)
-- **UEVR** (1.04 / 1.05 / nightly)
 
-## Installation
-1. Copy the `VrHmcs` folder into:
-   `<ACE COMBAT 7>\ue4ss\Mods\VrHmcs\`
-2. Copy `VrHmcs_uevr.dll` into your UEVR game profile plugins folder:
-   `%APPDATA%\UnrealVRMod\Ace7Game-Win64-Shipping\plugins\VrHmcs_uevr.dll`
-   *(Remove `VrHmdSaam` from `ue4ss\Mods\` if upgrading from `VrHmdSaam` so hooks do not overlap.)*
-3. Edit `ue4ss\Mods\VrHmcs\VrHmcs.ini` to customize your weapon whitelist and options.
+- *Ace Combat 7: Skies Unknown* (latest November 2022 build: `TimeDateStamp = 0x6362748E`, `SizeOfImage = 0x0441A000`; verified via 64-bit PE header + RSDS PDB GUID + per-hook prologue matching, with zero DRM/Steam checks).
+- [Unreal Engine 4 Scripting System (UE4SS)](https://www.nexusmods.com/acecombat7skiesunknown/mods/2474) by **kosnag, glgen & Rythus** (uploaded by **kosnagspb**)
+- [UEVR](https://github.com/praydog/UEVR) by **praydog** and contributors (1.04 / 1.05 / nightly)
+- [UEVR Compatibility Mod (VR patch)](https://www.nexusmods.com/acecombat7skiesunknown/mods/2387) by **kosnag** (uploaded by **kosnagspb**)
+
+---
+
+## Installation (UE4SS v3 + UEVR)
+
+1. **UE4SS Mod:** Extract or copy `VrHmcs\` into your game's UE4SS `Mods` folder:
+   ```text
+   <SteamLibrary>\steamapps\common\ACE COMBAT 7\ue4ss\Mods\VrHmcs\
+     enabled.txt
+     VrHmcs.dll
+     VrHmcs.ini
+     Scripts\
+       main.lua
+   ```
+   *(Keep your existing `dwmapi.dll` untouched.)*
+2. **UEVR Plugin:** Copy `VrHmcs_uevr.dll` into your UEVR AC7 profile plugins folder:
+   ```text
+   %APPDATA%\UnrealVRMod\Ace7Game-Win64-Shipping\plugins\VrHmcs_uevr.dll
+   ```
+3. Launch the game and inspect `ue4ss\Mods\VrHmcs\VrHmcs.log`:
+   - Expect `=== VrHmcs v1.0.0 active ===` and `[POSE] Connected to UEVR shared memory (Local\VrHmcsPose_v1)` once UEVR injects.
+
+---
 
 ## Configuration (`VrHmcs.ini`)
-| Key | Default | Description |
-| :--- | :--- | :--- |
-| `Enabled` | `1` | Master on/off switch (`1` or `0`). |
-| `Whitelist` | `SAAM, QAAM` | Comma-separated weapon names, presets (`ALL_AAM`, `ALL_AGM`, `ALL_SPW`, `ALL_LOCKON`), `-` exclusions, numeric IDs, or custom add-on SPW names. |
-| `HobsLaunchAssist` | `auto` | `auto` (boost off-boresight launch, restore vanilla cone once captured), `always` (full-flight wide cone), or `off` (strict vanilla `MaxHomingAngle`). |
-| `HobsMaxAngleDeg` | `120` | Maximum effective seeker angle (degrees, `15..179`) used by HOBS launch assist. |
-| `HudCircleMode` | `hmd` | `hmd` (orient 3D reticle to HMD basis for `UI_FollowView=true`) or `nose` (vanilla nose circle). |
-| `DrawLockonReticle` | `0` | `0` (clean vanilla HUD) or `1` (draw a 3D HMCS seeker ring for non-SAAM whitelisted lock-on weapons). |
-| `MaxPoseAgeMs` | `250` | Maximum HMD pose age (ms) before falling back to vanilla nose tracking. |
-| `VerboseLogging` | `1` | Writes lock-on, SAAM guidance, HUD, and HOBS launch diagnostics to `VrHmcs.log`. |
 
-## License
-MIT License — see `LICENSE`.
+```ini
+[General]
+
+; --- Targeting & Weapon Whitelist ---
+Enabled           = 1           ; Master enable switch (1 = HMCS active in VR, 0 = vanilla)
+Whitelist         = SAAM, QAAM  ; Stock names, presets (ALL_AAM/ALL_AGM/ALL_SPW/ALL_LOCKON), `-` exclusions, IDs, or add-on SPWs
+
+; --- High Off-Boresight (HOBS) Launch Assist ---
+HobsLaunchAssist  = auto        ; `auto` (boost launch, restore vanilla cone), `always` (full-flight), or `off` (vanilla)
+HobsMaxAngleDeg   = 120         ; Max effective seeker angle in degrees during HOBS assist (15..179)
+
+; --- 3D HUD Reticle & Pose Tracking ---
+HudCircleMode     = hmd         ; `hmd` (orient 3D SAAM/TGTP reticle to headset; best with UI_FollowView=true) or `nose`
+DrawLockonReticle = 0           ; 1 = draw 3D HMCS lock-cone ring for non-SAAM whitelisted weapons; 0 = clean HUD
+MaxPoseAgeMs      = 250         ; Max UEVR HMD pose age (ms, 20..5000) before falling back to vanilla nose aiming
+
+; --- Diagnostics ---
+VerboseLog        = 1           ; Write lock-on, SAAM guidance, HUD, and HOBS launch traces to VrHmcs.log
+```
+
+### Console Commands (UE4SS Console)
+
+| Command | Description |
+| --- | --- |
+| `vrhmcs_reload` | Reload `VrHmcs.ini` live mid-mission without restarting. |
+| `vrhmcs_status` | Write active whitelist, settings, and pose/lock-on telemetry counters to `VrHmcs.log`. |
+
+---
+
+## How It Works
+
+| Target | RVA | Prologue | Role |
+| --- | --- | --- | --- |
+| `APlayerPlane::GetLockReference` | `0x0081BAE0` | `16` B (RIP-independent) | Supplies the HMD world pose to AC7's shared targeting/seeker/multi-lock/HUD reference path when the active weapon matches the whitelist. |
+| `AMissile::UpdateSemiActiveGuidance` | `0x00876710` | `16` B (RIP-independent) | Maintains HMD-tracked semi-active guidance for in-flight player `SAAM`/`TGTP` missiles even after switching weapons. |
+| `UTargetSelectionComponent::DrawSelectionAssist` | `0x004C4CB0` | `17` B (rewritten `14` B RIP-independent stub) | Triggers optional synthetic 3D HMCS seeker ring drawing (`DrawLockonReticle = 1`) for whitelisted non-SAAM lock-on weapons. |
+| `UTargetSelectionComponent::DrawSemiActiveAssist` | `0x004C4DD0` | `15` B (RIP-independent) | Projects and orients the 3D reticle basis to the HMD view for UEVR `UI_FollowView=true`. |
+| `UMissileMovementComponent::ComputeHoming` | `0x008A3820` | `16` B (RIP-independent) | Applies scoped `MaxHomingAngle` HOBS launch assist to player off-boresight missiles and restores vanilla cone limits once captured. |
+
+- `VrHmcs_uevr.dll` hooks UEVR's `OnPostCalculateStereoViewOffset` (preferring primary left eye `view_index == 1`, with AFR right-eye fallback) and publishes into `Local\VrHmcsPose_v1` via a lock-free even/odd seqlock.
+
+---
+
+## Building from Source
+
+Requires MSVC 14.0 (VS 2015) x64 `cl.exe` and Windows 10 SDK (`10.0.22621.0`). Compiles both DLLs with `/O2 /MT /W4 /WX` (zero warnings, static CRT, imports **only `KERNEL32.dll`**), stages `dist\VrHmcs\` and `dist\UEVR\plugins\`, and runs the offline test suite (`tests\test_core.cpp`):
+
+```bat
+build.bat
+```
+
+*(Developers can optionally pass a path to their own locally dumped November 2022 `Ace7Game.exe` memory image — `build.bat <path>` — to also run offline PE identity and hook-prologue byte checks.)*
+
+### Exports (`src/VrHmcs.def`)
+- `luaopen_VrHmcs(void*)` / `lua_VrHmcs_Reload(void*)` / `lua_VrHmcs_Status(void*)` — ABI-neutral Lua entry points.
+- `VrHmcs_Init()` / `VrHmcs_Shutdown()` / `VrHmcs_Reload()` / `VrHmcs_GetStatus()` — native C exports.
+
+---
+
+## AI Usage & Collaboration
+
+Developed collaboratively by **Fawwaz Shahrom (`sincerity21` / `sincerity2103`)** with **Antigravity (Google DeepMind)** (reverse-engineering analysis, native C++ detour & UEVR plugin implementation, thin UE4SS Lua shim, offline test suite, and documentation), with all VR testing and in-headset verification performed by **vincent1370**.
+
+## Credits & Acknowledgments
+- **sincerity21 / sincerity2103 (Fawwaz Shahrom)** — Author / Maintainer.
+- **vincent1370** — All VR testing and in-headset verification.
+- **Antigravity (Google DeepMind)** — AI collaborator.
+- **praydog & Contributors** — [UEVR](https://github.com/praydog/UEVR) Unreal Engine VR injector and plugin API.
+- **kosnag, glgen & Rythus** (uploaded by **kosnagspb**) — [Unreal Engine 4 Scripting System (UE4SS)](https://www.nexusmods.com/acecombat7skiesunknown/mods/2474) for Ace Combat 7.
+- **kosnag** (uploaded by **kosnagspb**) — [UEVR Compatibility Mod (VR patch)](https://www.nexusmods.com/acecombat7skiesunknown/mods/2387).
+- **RE-UE4SS Contributors** — Upstream [RE-UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) scripting framework.
+
+## Disclaimer & License
+
+This is an unofficial, fan-made community mod containing **no game assets, executables, memory dumps, or decryption keys**. *Ace Combat 7: Skies Unknown* is a trademark of Bandai Namco Entertainment Inc. / Project Aces.
+
+Licensed under the [MIT License](LICENSE).

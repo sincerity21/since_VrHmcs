@@ -25,7 +25,7 @@ if not init_fn then
 end
 
 init_fn()
-print("[VrHmcs] Native DLL initialized from " .. dll_path .. "\n")
+print("[VrHmcs] Native DLL v1.0.0 initialized from " .. dll_path .. "\n")
 
 local reload_fn = package.loadlib(dll_path, "lua_VrHmcs_Reload")
 local status_fn = package.loadlib(dll_path, "lua_VrHmcs_Status")

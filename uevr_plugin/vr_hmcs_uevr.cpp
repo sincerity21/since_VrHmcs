@@ -162,7 +162,7 @@ __declspec(dllexport) bool uevr_plugin_initialize(const UEVR_PluginInitializePar
     cb->on_pre_engine_tick(&OnPreEngineTick);
     cb->on_post_calculate_stereo_view_offset(&OnPostCalculateStereoViewOffset);
 
-    LogInfo("[VrHmcs] UEVR plugin v0.1.0 initialized (publishing Local\\VrHmcsPose_v1).");
+    LogInfo("[VrHmcs] UEVR plugin v1.0.0 initialized (publishing Local\\VrHmcsPose_v1).");
     return true;
 }
 

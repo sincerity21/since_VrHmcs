@@ -3,9 +3,6 @@
 // VrHmcs — Lock-free seqlock shared memory between VrHmcs_uevr.dll (UEVR plugin)
 // and VrHmcs.dll (UE4SS native AC7 hook).
 //
-// Also accepts Local\VrHmdSaamPose_v1 as an automatic read-only fallback so users
-// who already installed VrHmdSaam_uevr.dll work out of the box.
-//
 // Reader uses FILE_MAP_READ only (zero write/RMW instructions on the mapped page).
 // Written for MSVC 14.0 (VS 2015) /std:c++14.
 
@@ -20,18 +17,16 @@
 
 namespace vrshare {
 
-static const wchar_t* const kMapName         = L"Local\\VrHmcsPose_v1";
-static const std::uint32_t  kMagic           = 0x53434D48u; // 'HMCS'
-static const wchar_t* const kFallbackMapName = L"Local\\VrHmdSaamPose_v1";
-static const std::uint32_t  kFallbackMagic   = 0x53485256u; // 'VRHS'
-static const std::uint32_t  kVersion         = 1u;
+static const wchar_t* const kMapName = L"Local\\VrHmcsPose_v1";
+static const std::uint32_t  kMagic   = 0x53434D48u; // 'HMCS'
+static const std::uint32_t  kVersion = 1u;
 
 enum PoseStatus : std::uint32_t {
     Status_None      = 0u,
     Status_StereoAbs = 1u, // Post-stereo absolute UE world pose (position in cm/units, rotation in deg)
 };
 
-// Naturally 4-byte aligned, no pack(1), fixed-width layout identical across VrHmcs & VrHmdSaam.
+// Naturally 4-byte aligned, no pack(1), fixed-width layout.
 struct SharedPose {
     std::uint32_t magic;
     std::uint32_t version;
@@ -170,10 +165,9 @@ struct Mapping {
     HANDLE        map;
     SharedPose*   view;
     std::uint32_t expectedMagic;
-    bool          usingFallback;
 
     Mapping()
-        : map(nullptr), view(nullptr), expectedMagic(kMagic), usingFallback(false) {}
+        : map(nullptr), view(nullptr), expectedMagic(kMagic) {}
 
     bool CreateWriter(const wchar_t* name = kMapName, std::uint32_t magic = kMagic) {
         Close();
@@ -194,12 +188,11 @@ struct Mapping {
         view->magic   = magic;
         view->version = kVersion;
         expectedMagic = magic;
-        usingFallback = false;
         MemoryBarrier();
         return true;
     }
 
-    bool OpenReaderNamed(const wchar_t* name, std::uint32_t magic, bool fallbackFlag) {
+    bool OpenReaderNamed(const wchar_t* name, std::uint32_t magic) {
         Close();
         map = ::OpenFileMappingW(FILE_MAP_READ, FALSE, name);
         if (!map) {
@@ -213,19 +206,15 @@ struct Mapping {
             return false;
         }
         expectedMagic = magic;
-        usingFallback = fallbackFlag;
         return true;
     }
 
-    bool OpenReaderWithFallback() {
-        if (OpenReaderNamed(kMapName, kMagic, false)) {
-            return true;
-        }
-        return OpenReaderNamed(kFallbackMapName, kFallbackMagic, true);
+    bool OpenReader() {
+        return OpenReaderNamed(kMapName, kMagic);
     }
 
     const char* ChannelName() const {
-        return usingFallback ? "Local\\VrHmdSaamPose_v1 (fallback)" : "Local\\VrHmcsPose_v1";
+        return "Local\\VrHmcsPose_v1";
     }
 
     void Close() {
@@ -238,7 +227,6 @@ struct Mapping {
             map = nullptr;
         }
         expectedMagic = kMagic;
-        usingFallback = false;
     }
 };
 

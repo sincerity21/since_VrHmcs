@@ -35,11 +35,24 @@ struct Config {
     bool           drawLockonReticle = false;
     std::uint32_t  maxPoseAgeMs      = 250u;
     bool           verboseLogging    = true;
+    bool           hasOutdatedIni    = false;
+    std::string    outdatedDetail;
 
     Config() {
         whitelist.Parse("SAAM, QAAM");
     }
 };
+
+inline void RecordOutdated(Config& c, const char* note) {
+    c.hasOutdatedIni = true;
+    if (c.outdatedDetail.find(note) != std::string::npos) {
+        return;
+    }
+    if (!c.outdatedDetail.empty()) {
+        c.outdatedDetail += ", ";
+    }
+    c.outdatedDetail += note;
+}
 
 inline const char* HudCircleModeName(HudCircleMode mode) {
     return (mode == HudCircleMode::Nose) ? "nose" : "hmd";
@@ -78,6 +91,7 @@ inline bool ParseBoolValue(const std::string& raw, bool fallback) {
 
 inline Config ParseIniText(const std::string& text) {
     Config c;
+    std::string section;
     std::size_t pos = 0;
     while (pos < text.size()) {
         std::size_t end = text.find('\n', pos);
@@ -115,7 +129,14 @@ inline Config ParseIniText(const std::string& text) {
         }
 
         line = TrimAscii(line);
-        if (line.empty() || line[0] == '[') {
+        if (line.empty()) {
+            continue;
+        }
+        if (line.front() == '[' && line.back() == ']') {
+            section = ToLowerAscii(TrimAscii(line.substr(1, line.size() - 2)));
+            if (section == "vrhmcs") {
+                RecordOutdated(c, "[VrHmcs] (renamed to [General])");
+            }
             continue;
         }
 
@@ -126,6 +147,13 @@ inline Config ParseIniText(const std::string& text) {
 
         const std::string key = ToLowerAscii(TrimAscii(line.substr(0, eq)));
         const std::string val = TrimAscii(line.substr(eq + 1));
+
+        if (!section.empty() && section != "general") {
+            if (section == "vrhmcs" && key == "verboselogging") {
+                RecordOutdated(c, "VerboseLogging (renamed to VerboseLog)");
+            }
+            continue;
+        }
 
         if (key == "enabled") {
             c.enabled = ParseBoolValue(val, c.enabled);
@@ -167,8 +195,10 @@ inline Config ParseIniText(const std::string& text) {
                     c.maxPoseAgeMs = static_cast<std::uint32_t>(parsed);
                 }
             }
-        } else if (key == "verboselogging") {
+        } else if (key == "verboselog") {
             c.verboseLogging = ParseBoolValue(val, c.verboseLogging);
+        } else if (key == "verboselogging") {
+            RecordOutdated(c, "VerboseLogging (renamed to VerboseLog)");
         }
     }
     return c;

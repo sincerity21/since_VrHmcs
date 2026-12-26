@@ -555,7 +555,7 @@ static WeaponInfo QueryMissileWeapon(const void* missile, const void* ownerPlane
 }
 
 // ---------------------------------------------------------------------------
-// Shared-memory HMD pose reader with lazy reconnect + VrHmdSaam fallback
+// Shared-memory HMD pose reader with lazy reconnect
 // ---------------------------------------------------------------------------
 static bool TryReadHmdPose(std::uint32_t maxAgeMs, vrshare::SharedPose& outPose, std::uint32_t& outAgeMs) {
     EnsureLocks();
@@ -570,7 +570,7 @@ static bool TryReadHmdPose(std::uint32_t maxAgeMs, vrshare::SharedPose& outPose,
         const DWORD now = ::GetTickCount();
         if (g_LastMapRetryTick == 0 || (now - g_LastMapRetryTick) >= 500u) {
             g_LastMapRetryTick = now;
-            if (g_PoseMap.OpenReaderWithFallback()) {
+            if (g_PoseMap.OpenReader()) {
                 if (!g_LoggedMapConnect) {
                     g_LoggedMapConnect = true;
                     logConnected = true;
@@ -1252,7 +1252,7 @@ int ReloadConfig() {
     ::InterlockedExchange(&g_FastHobsMode, static_cast<LONG>(loaded.hobsLaunchAssist));
 
     LogLine(
-        "%s VrHmcs.ini: Enabled=%d Whitelist=[%s] HobsLaunchAssist=%s(max=%.0fdeg) HudCircleMode=%s DrawLockonReticle=%d MaxPoseAgeMs=%u VerboseLogging=%d",
+        "%s VrHmcs.ini: Enabled=%d Whitelist=[%s] HobsLaunchAssist=%s(max=%.0fdeg) HudCircleMode=%s DrawLockonReticle=%d MaxPoseAgeMs=%u VerboseLog=%d",
         found ? "Loaded" : "Using defaults (no file)",
         loaded.enabled ? 1 : 0,
         wlSummary.c_str(),
@@ -1262,6 +1262,10 @@ int ReloadConfig() {
         loaded.drawLockonReticle ? 1 : 0,
         static_cast<unsigned>(loaded.maxPoseAgeMs),
         loaded.verboseLogging ? 1 : 0);
+    if (loaded.hasOutdatedIni) {
+        LogLine("WARN: Outdated VrHmcs.ini detected (%s) — please replace VrHmcs.ini with v%s (use [General] and VerboseLog).",
+            loaded.outdatedDetail.c_str(), kModVersion);
+    }
     return found ? 1 : 0;
 }
 
@@ -1409,7 +1413,7 @@ int Initialize() {
     // 3. Attempt eager connection to UEVR shared memory (also retries lazily on demand).
     const char* channelName = nullptr;
     ::EnterCriticalSection(&g_MapLock);
-    if (g_PoseMap.OpenReaderWithFallback()) {
+    if (g_PoseMap.OpenReader()) {
         g_LoggedMapConnect = true;
         channelName        = g_PoseMap.ChannelName();
     }

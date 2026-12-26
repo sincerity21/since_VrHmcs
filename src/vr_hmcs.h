@@ -10,7 +10,7 @@
 namespace vrhmcs {
 
 static const char* const kModName    = "VrHmcs";
-static const char* const kModVersion = "0.1.0";
+static const char* const kModVersion = "1.0.0";
 static const char* const kModAuthor  = "sincerity2103";
 
 void SetSelfModule(HMODULE module);

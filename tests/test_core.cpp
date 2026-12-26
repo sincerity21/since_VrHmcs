@@ -244,7 +244,7 @@ static void TestConfig() {
     Check(def.whitelist.FormatSummary() == "SAAM, QAAM", "Default Whitelist summary == 'SAAM, QAAM'");
 
     const std::string ini =
-        "\xEF\xBB\xBF[VrHmcs]\r\n"
+        "\xEF\xBB\xBF[General]\r\n"
         "Enabled = 1 ; active\r\n"
         "Whitelist = ALL_SPW, -LAAM, LSWM # custom\r\n"
         "HobsLaunchAssist = always\r\n"
@@ -252,7 +252,7 @@ static void TestConfig() {
         "HudCircleMode = nose\r\n"
         "DrawLockonReticle = 1\r\n"
         "MaxPoseAgeMs = 5\r\n"
-        "VerboseLogging = 0\r\n";
+        "VerboseLog = 0\r\n";
 
     const cfg::Config parsed = cfg::ParseIniText(ini);
     Check(parsed.enabled == true, "Parsed Enabled=1 with UTF-8 BOM");
@@ -261,11 +261,16 @@ static void TestConfig() {
     Check(parsed.hudCircleMode == cfg::HudCircleMode::Nose, "Parsed HudCircleMode=nose");
     Check(parsed.drawLockonReticle == true, "Parsed DrawLockonReticle=1");
     Check(parsed.maxPoseAgeMs == 20u, "Clamped MaxPoseAgeMs >= 20");
-    Check(parsed.verboseLogging == false, "Parsed VerboseLogging=0");
+    Check(parsed.verboseLogging == false, "Parsed VerboseLog=0");
+    Check(parsed.hasOutdatedIni == false, "Modern [General]+VerboseLog has no outdated warning");
     Check(parsed.whitelist.Matches(wl::MakeQuery(ac7::kWeaponID_Qaam, "QAAM", 20.0f, 0, 1, true)),
         "Parsed whitelist matches QAAM");
     Check(!parsed.whitelist.Matches(wl::MakeQuery(ac7::kWeaponID_Laam, "LAAM", 12.0f, 0, 1, true)),
         "Parsed whitelist excludes LAAM");
+
+    const cfg::Config legacy = cfg::ParseIniText("[VrHmcs]\nEnabled = 0\nVerboseLogging = 0\n");
+    Check(legacy.enabled == true && legacy.verboseLogging == true && legacy.hasOutdatedIni == true,
+        "Legacy [VrHmcs]+VerboseLogging triggers outdated warning and leaves defaults");
 }
 
 static void TestSharedPose() {
@@ -300,24 +305,24 @@ static void TestSharedPose() {
         std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, vrshare::kMagic);
     Check(slot.frame == 77, "NaN write rejected without corrupting slot");
 
-    // Fallback mapping test: write VrHmdSaamPose_v1, open via OpenReaderWithFallback()
-    vrshare::Mapping legacyWriter;
+    // Primary shared-memory writer -> read-only OpenReader() round-trip
+    vrshare::Mapping hmcsWriter;
     vrshare::Mapping hmcsReader;
-    const bool createdLegacy = legacyWriter.CreateWriter(vrshare::kFallbackMapName, vrshare::kFallbackMagic);
-    Check(createdLegacy, "Created legacy fallback shared memory");
-    if (createdLegacy) {
+    const bool createdPrimary = hmcsWriter.CreateWriter(vrshare::kMapName, vrshare::kMagic);
+    Check(createdPrimary, "Created primary VrHmcs shared memory");
+    if (createdPrimary) {
         vrshare::WritePoseSeqlock(
-            legacyWriter.view, vrshare::Status_StereoAbs, 99, 1,
-            1.0f, 2.0f, 3.0f, 10.0f, 20.0f, 0.0f, vrshare::kFallbackMagic);
-        const bool opened = hmcsReader.OpenReaderWithFallback();
-        Check(opened && hmcsReader.usingFallback, "OpenReaderWithFallback connects to VrHmdSaamPose_v1");
+            hmcsWriter.view, vrshare::Status_StereoAbs, 99, 1,
+            1.0f, 2.0f, 3.0f, 10.0f, 20.0f, 0.0f, vrshare::kMagic);
+        const bool opened = hmcsReader.OpenReader();
+        Check(opened, "OpenReader connects to Local\\VrHmcsPose_v1");
         if (opened) {
             Check(vrshare::ReadPoseSeqlock(hmcsReader.view, 250, out, &age, hmcsReader.expectedMagic)
                   && out.frame == 99,
-                "Fallback pose read succeeds");
+                "Primary shared-memory pose read succeeds");
         }
         hmcsReader.Close();
-        legacyWriter.Close();
+        hmcsWriter.Close();
     }
 }
 
