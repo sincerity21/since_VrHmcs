@@ -20,6 +20,10 @@
 #include "math_pose.h"
 #include "pe_verify.h"
 #include "shared_pose.h"
+#ifdef AC7_ENABLE_PORTABLE
+#include "vrhmcs_resolver.h"
+#include "portable/trampoline_v2.h"
+#endif
 #include "trampoline.h"
 #include "whitelist.h"
 
@@ -126,12 +130,22 @@ static bool             g_LoggedNoMap      = false;
 
 static hobs::HobsTracker g_HobsTracker;
 
+#ifdef AC7_ENABLE_PORTABLE
+static ac7p::NearTrampolinePool g_Pool;
+static ac7p::PortableDetour     g_HookGetLockRef;
+static ac7p::PortableDetour     g_HookUpdateSemiActive;
+static ac7p::PortableDetour     g_HookDrawSelection;
+static ac7p::PortableDetour     g_HookDrawSemiActive;
+static ac7p::PortableDetour     g_HookComputeHoming;
+static bool                     g_UsingPortableFallback = false;
+#else
 static hook::TrampolinePool g_Pool;
 static hook::Detour         g_HookGetLockRef;
 static hook::Detour         g_HookUpdateSemiActive;
 static hook::Detour         g_HookDrawSelection;
 static hook::Detour         g_HookDrawSemiActive;
 static hook::Detour         g_HookComputeHoming;
+#endif
 
 // Telemetry counters & log throttles
 static volatile LONG g_StatLockRefApplied   = 0;
@@ -1286,14 +1300,128 @@ int Initialize() {
     OpenLogFileLocked();
     ::LeaveCriticalSection(&g_LogLock);
 
+#ifdef AC7_ENABLE_PORTABLE
+    LogLine("=== %s v%s (Portable) by %s initializing ===", kModName, kModVersion, kModAuthor);
+#else
     LogLine("=== %s v%s by %s initializing ===", kModName, kModVersion, kModAuthor);
+#endif
 
     ReloadConfig();
 
-    // 1. Verify host executable matches Steam Nov 2022 Ace7Game.exe (compatibility only, zero DRM checks).
+    // 1. Verify host executable (Nov 2022 fast-path, or portable post-Top Gun resolver when enabled).
     HMODULE exeMod = ::GetModuleHandleW(nullptr);
     auto* base = reinterpret_cast<std::uint8_t*>(exeMod);
     const peverify::VerifyResult vr = peverify::VerifyAce7Image(base, 0);
+
+#ifdef AC7_ENABLE_PORTABLE
+    ac7::u32 rvaGetLockRef      = ac7::rva::GetLockReference;
+    ac7::u32 rvaUpdateSemiAct   = ac7::rva::UpdateSemiActiveGuidance;
+    ac7::u32 rvaDrawSelection   = ac7::rva::DrawSelectionAssist;
+    ac7::u32 rvaDrawSemiActive  = ac7::rva::DrawSemiActiveAssist;
+    ac7::u32 rvaComputeHoming   = ac7::rva::ComputeHoming;
+
+    const bool isFastPath = vr.ok;
+    if (isFastPath) {
+        g_UsingPortableFallback = false;
+        LogLine(
+            "Verified Ace7Game.exe @ %p Nov 2022 fast-path (TimeDateStamp=0x%08X, SizeOfImage=0x%08X, PDB GUID matched).",
+            static_cast<void*>(base),
+            static_cast<unsigned>(vr.timeDateStamp),
+            static_cast<unsigned>(vr.sizeOfImage));
+    } else {
+        ac7p::PeImageInfo pe;
+        if (!ac7p::ParsePeImage(base, 0, pe)) {
+            LogLine("Refusing to install hooks: host executable is not a readable 64-bit PE.");
+            ::InterlockedExchange(&g_State, -1);
+            return 0;
+        }
+        const ResolvedHmcsTargets res = ResolvePortableHmcsTargets(pe);
+        if (!res.valid) {
+            LogLine(
+                "Refusing to install hooks: portable resolver failed on host build "
+                "(TDS=0x%08X, Size=0x%08X, reason=%s).",
+                static_cast<unsigned>(pe.timeDateStamp),
+                static_cast<unsigned>(pe.sizeOfImage),
+                res.failReason ? res.failReason : "unknown");
+            ::InterlockedExchange(&g_State, -1);
+            return 0;
+        }
+        if (res.missileHomingTypeOff != ac7::kMissile_HomingType ||
+            res.missileMovementCompOff != ac7::kMissile_MovementComp ||
+            res.weaponOwnerOff != ac7::kWeapon_Owner ||
+            res.tscWeaponActivatorOff != ac7::kTSC_WeaponActivator)
+        {
+            LogLine(
+                "Refusing to install hooks: unexpected struct offset shift "
+                "(HomingType=+0x%X MovementComp=+0x%X Owner=+0x%X TscActivator=+0x%X).",
+                static_cast<unsigned>(res.missileHomingTypeOff),
+                static_cast<unsigned>(res.missileMovementCompOff),
+                static_cast<unsigned>(res.weaponOwnerOff),
+                static_cast<unsigned>(res.tscWeaponActivatorOff));
+            ::InterlockedExchange(&g_State, -1);
+            return 0;
+        }
+        g_UsingPortableFallback = true;
+        rvaGetLockRef     = res.getLockReferenceRva;
+        rvaUpdateSemiAct  = res.updateSemiActiveGuidanceRva;
+        rvaDrawSelection  = res.drawSelectionAssistRva;
+        rvaDrawSemiActive = res.drawSemiActiveAssistRva;
+        rvaComputeHoming  = res.computeHomingRva;
+        LogLine(
+            "Portable resolver matched Ace7Game.exe @ %p (TDS=0x%08X, Size=0x%08X): "
+            "GetLockRef=0x%08X SemiAct=0x%08X DrawSel=0x%08X DrawSemi=0x%08X Homing=0x%08X.",
+            static_cast<void*>(base),
+            static_cast<unsigned>(pe.timeDateStamp),
+            static_cast<unsigned>(pe.sizeOfImage),
+            static_cast<unsigned>(rvaGetLockRef),
+            static_cast<unsigned>(rvaUpdateSemiAct),
+            static_cast<unsigned>(rvaDrawSelection),
+            static_cast<unsigned>(rvaDrawSemiActive),
+            static_cast<unsigned>(rvaComputeHoming));
+    }
+
+    // 2. Two-phase strict W^X near-trampoline hook installation (Prepare RW -> Lock RX -> Commit).
+    if (!g_Pool.InitNear(base, 6)) {
+        LogLine("ERROR: Failed to allocate near trampoline pool.");
+        ::InterlockedExchange(&g_State, -1);
+        return 0;
+    }
+
+    const bool p1 = isFastPath
+        ? g_HookGetLockRef.PrepareVerified(
+            g_Pool, base + rvaGetLockRef, reinterpret_cast<void*>(&Detour_GetLockReference),
+            ac7::kPrologue_GetLockReference, sizeof(ac7::kPrologue_GetLockReference))
+        : g_HookGetLockRef.PrepareDynamic(
+            g_Pool, base + rvaGetLockRef, reinterpret_cast<void*>(&Detour_GetLockReference));
+
+    const bool p2 = isFastPath
+        ? g_HookUpdateSemiActive.PrepareVerified(
+            g_Pool, base + rvaUpdateSemiAct, reinterpret_cast<void*>(&Detour_UpdateSemiActiveGuidance),
+            ac7::kPrologue_UpdateSemiActiveGuidance, sizeof(ac7::kPrologue_UpdateSemiActiveGuidance))
+        : g_HookUpdateSemiActive.PrepareDynamic(
+            g_Pool, base + rvaUpdateSemiAct, reinterpret_cast<void*>(&Detour_UpdateSemiActiveGuidance));
+
+    const bool p3 = isFastPath
+        ? g_HookDrawSelection.PrepareVerified(
+            g_Pool, base + rvaDrawSelection, reinterpret_cast<void*>(&Detour_DrawSelectionAssist),
+            ac7::kPrologue_DrawSelectionAssist, sizeof(ac7::kPrologue_DrawSelectionAssist))
+        : g_HookDrawSelection.PrepareDynamic(
+            g_Pool, base + rvaDrawSelection, reinterpret_cast<void*>(&Detour_DrawSelectionAssist));
+
+    const bool p4 = isFastPath
+        ? g_HookDrawSemiActive.PrepareVerified(
+            g_Pool, base + rvaDrawSemiActive, reinterpret_cast<void*>(&Detour_DrawSemiActiveAssist),
+            ac7::kPrologue_DrawSemiActiveAssist, sizeof(ac7::kPrologue_DrawSemiActiveAssist))
+        : g_HookDrawSemiActive.PrepareDynamic(
+            g_Pool, base + rvaDrawSemiActive, reinterpret_cast<void*>(&Detour_DrawSemiActiveAssist));
+
+    const bool p5 = isFastPath
+        ? g_HookComputeHoming.PrepareVerified(
+            g_Pool, base + rvaComputeHoming, reinterpret_cast<void*>(&Detour_ComputeHoming),
+            ac7::kPrologue_ComputeHoming, sizeof(ac7::kPrologue_ComputeHoming))
+        : g_HookComputeHoming.PrepareDynamic(
+            g_Pool, base + rvaComputeHoming, reinterpret_cast<void*>(&Detour_ComputeHoming));
+#else
     if (!vr.ok) {
         LogLine(
             "Refusing to install hooks: host executable is not Steam Nov 2022 Ace7Game.exe "
@@ -1355,6 +1483,7 @@ int Initialize() {
         reinterpret_cast<void*>(&Detour_ComputeHoming),
         ac7::kPrologue_ComputeHoming,
         sizeof(ac7::kPrologue_ComputeHoming));
+#endif
 
     if (!p1 || !p2 || !p3 || !p4 || !p5) {
         LogLine(
@@ -1401,6 +1530,17 @@ int Initialize() {
         return 0;
     }
 
+#ifdef AC7_ENABLE_PORTABLE
+    LogLine(
+        "Installed 5 hooks (mode=%s): GetLockReference (0x%08X), UpdateSemiActiveGuidance (0x%08X), "
+        "DrawSelectionAssist (0x%08X), DrawSemiActiveAssist (0x%08X), ComputeHoming (0x%08X).",
+        g_UsingPortableFallback ? "portable" : "fast-path",
+        static_cast<unsigned>(rvaGetLockRef),
+        static_cast<unsigned>(rvaUpdateSemiAct),
+        static_cast<unsigned>(rvaDrawSelection),
+        static_cast<unsigned>(rvaDrawSemiActive),
+        static_cast<unsigned>(rvaComputeHoming));
+#else
     LogLine(
         "Installed 5 hooks: GetLockReference (0x%08X), UpdateSemiActiveGuidance (0x%08X), "
         "DrawSelectionAssist (0x%08X), DrawSemiActiveAssist (0x%08X), ComputeHoming (0x%08X).",
@@ -1409,6 +1549,7 @@ int Initialize() {
         static_cast<unsigned>(ac7::rva::DrawSelectionAssist),
         static_cast<unsigned>(ac7::rva::DrawSemiActiveAssist),
         static_cast<unsigned>(ac7::rva::ComputeHoming));
+#endif
 
     // 3. Attempt eager connection to UEVR shared memory (also retries lazily on demand).
     const char* channelName = nullptr;

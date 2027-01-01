@@ -21,10 +21,10 @@ if not exist "%DIST_MOD%" mkdir "%DIST_MOD%"
 if not exist "%DIST_SCRIPTS%" mkdir "%DIST_SCRIPTS%"
 if not exist "%DIST_UEVR%" mkdir "%DIST_UEVR%"
 
-set "CXXFLAGS=/nologo /c /O2 /MT /W4 /WX /EHsc /GR- /GS /GF /Gy /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS"
+set "CXXFLAGS=/nologo /c /O2 /MT /W4 /WX /EHsc /GR- /GS /GF /Gy /DAC7_ENABLE_PORTABLE /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS"
 set "LINKFLAGS=/nologo /DLL /MACHINE:X64 /OPT:REF /OPT:ICF /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA /INCREMENTAL:NO"
 
-echo [1/5] Compiling VrHmcs.dll ...
+echo [1/5] Compiling VrHmcs.dll [Post-Top Gun Version-Safe] ...
 cl %CXXFLAGS% /I"%ROOT%\src" /Fo"%BUILD_DIR%\vr_hmcs.obj" "%ROOT%\src\vr_hmcs.cpp"
 if errorlevel 1 goto :fail_build
 cl %CXXFLAGS% /I"%ROOT%\src" /Fo"%BUILD_DIR%\dllmain.obj" "%ROOT%\src\dllmain.cpp"
@@ -42,23 +42,24 @@ if errorlevel 1 goto :fail_build
 link %LINKFLAGS% /OUT:"%DIST_UEVR%\VrHmcs_uevr.dll" /IMPLIB:"%BUILD_DIR%\VrHmcs_uevr.lib" "%BUILD_DIR%\vr_hmcs_uevr.obj" "%BUILD_DIR%\version_uevr.res" kernel32.lib
 if errorlevel 1 goto :fail_build
 
-echo [3/5] Staging UE4SS mod files into dist\VrHmcs\ ...
+echo [3/5] Staging UE4SS mod files and release README.txt into dist\ ...
 copy /Y "%ROOT%\ue4ss\Mods\VrHmcs\enabled.txt" "%DIST_MOD%\enabled.txt" >nul
 if errorlevel 1 goto :fail_stage
 copy /Y "%ROOT%\ue4ss\Mods\VrHmcs\VrHmcs.ini" "%DIST_MOD%\VrHmcs.ini" >nul
 if errorlevel 1 goto :fail_stage
 copy /Y "%ROOT%\ue4ss\Mods\VrHmcs\Scripts\main.lua" "%DIST_SCRIPTS%\main.lua" >nul
 if errorlevel 1 goto :fail_stage
-copy /Y "%ROOT%\README.md" "%DIST_MOD%\README.md" >nul
+if exist "%DIST_MOD%\README.md" del /Q "%DIST_MOD%\README.md" >nul
+copy /Y "%ROOT%\README.txt" "%ROOT%\dist\README.txt" >nul
 if errorlevel 1 goto :fail_stage
 
-echo [4/5] Compiling offline tests (test_core.exe) ...
+echo [4/5] Compiling offline unit and portable parity tests (test_core.exe) ...
 cl %CXXFLAGS% /I"%ROOT%\src" /Fo"%BUILD_DIR%\test_core.obj" "%ROOT%\tests\test_core.cpp"
 if errorlevel 1 goto :fail_build
 link /nologo /MACHINE:X64 /OPT:REF /OPT:ICF /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA /INCREMENTAL:NO /OUT:"%BUILD_DIR%\test_core.exe" "%BUILD_DIR%\test_core.obj" kernel32.lib
 if errorlevel 1 goto :fail_build
 
-echo [5/5] Running offline tests ...
+echo [5/5] Running offline unit and portable parity tests ...
 if "%AC7_IMAGE%"=="" goto :run_tests_no_img
 "%BUILD_DIR%\test_core.exe" "%AC7_IMAGE%"
 if errorlevel 1 goto :fail_test

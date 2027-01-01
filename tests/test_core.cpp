@@ -13,6 +13,10 @@
 #include "pe_verify.h"
 #include "shared_pose.h"
 #include "whitelist.h"
+#ifdef AC7_ENABLE_PORTABLE
+#include "vrhmcs_resolver.h"
+#include "portable/hde64_reloc.h"
+#endif
 
 #include <cmath>
 #include <cstdint>
@@ -377,6 +381,45 @@ static void TestBinaryImage(const char* imagePath) {
     checkPrologue(ac7::rva::ComputeHoming,
         ac7::kPrologue_ComputeHoming, sizeof(ac7::kPrologue_ComputeHoming),
         "Prologue match: UMissileMovementComponent::ComputeHoming (0x008A3820, 16 B)");
+
+#ifdef AC7_ENABLE_PORTABLE
+    std::printf("[Test] Forced Portable Resolver Parity against %s...\n", imagePath);
+    ac7p::PeImageInfo pe;
+    Check(ac7p::ParsePeImage(img.data(), img.size(), pe), "Portable PE parsed");
+    Check(ac7p::IsNov2022Build(pe, true), "Portable PE matches Nov 2022 fast-path");
+    const vrhmcs::ResolvedHmcsTargets res = vrhmcs::ResolvePortableHmcsTargets(pe);
+    Check(res.valid, "Portable HMCS resolver succeeded");
+    Check(res.getLockReferenceRva == ac7::rva::GetLockReference,
+        "Portable GetLockReference == 0x0081BAE0");
+    Check(res.updateSemiActiveGuidanceRva == ac7::rva::UpdateSemiActiveGuidance,
+        "Portable UpdateSemiActiveGuidance == 0x00876710");
+    Check(res.drawSelectionAssistRva == ac7::rva::DrawSelectionAssist,
+        "Portable DrawSelectionAssist == 0x004C4CB0");
+    Check(res.drawSemiActiveAssistRva == ac7::rva::DrawSemiActiveAssist,
+        "Portable DrawSemiActiveAssist == 0x004C4DD0");
+    Check(res.computeHomingRva == ac7::rva::ComputeHoming,
+        "Portable ComputeHoming == 0x008A3820");
+    Check(res.missileHomingTypeOff == ac7::kMissile_HomingType,
+        "Portable extracted kMissile_HomingType == 0x7B0");
+    Check(res.missileMovementCompOff == ac7::kMissile_MovementComp,
+        "Portable extracted kMissile_MovementComp == 0x3F0");
+    Check(res.weaponOwnerOff == ac7::kWeapon_Owner,
+        "Portable extracted kWeapon_Owner == 0x3B8");
+    Check(res.tscWeaponActivatorOff == ac7::kTSC_WeaponActivator,
+        "Portable extracted kTSC_WeaponActivator == 0x390");
+
+    std::size_t steal = 0u;
+    Check(ac7p::ComputeSafeStealLen(img.data() + res.getLockReferenceRva, 32u, 14u, 32u, steal) && steal >= 14u,
+        "HDE64 stealLen OK: GetLockReference");
+    Check(ac7p::ComputeSafeStealLen(img.data() + res.updateSemiActiveGuidanceRva, 32u, 14u, 32u, steal) && steal >= 14u,
+        "HDE64 stealLen OK: UpdateSemiActiveGuidance");
+    Check(ac7p::ComputeSafeStealLen(img.data() + res.drawSelectionAssistRva, 32u, 14u, 32u, steal) && steal == 17u,
+        "HDE64 stealLen OK: DrawSelectionAssist (17 B w/ Jcc32 relocation)");
+    Check(ac7p::ComputeSafeStealLen(img.data() + res.drawSemiActiveAssistRva, 32u, 14u, 32u, steal) && steal >= 14u,
+        "HDE64 stealLen OK: DrawSemiActiveAssist");
+    Check(ac7p::ComputeSafeStealLen(img.data() + res.computeHomingRva, 32u, 14u, 32u, steal) && steal >= 14u,
+        "HDE64 stealLen OK: ComputeHoming");
+#endif
 }
 
 } // namespace

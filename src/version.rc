@@ -17,7 +17,7 @@ BEGIN
             VALUE "FileDescription",  "VrHmcs - VR HMCS Whitelist Off-Boresight Targeting for Ace Combat 7\0"
             VALUE "FileVersion",      "1.0.0.0\0"
             VALUE "InternalName",     "VrHmcs\0"
-            VALUE "LegalCopyright",   "MIT License\0"
+            VALUE "LegalCopyright",   "Copyright (c) 2026 Fawwaz Shahrom (sincerity2103) (MITNC-1.1)\0"
             VALUE "OriginalFilename", "VrHmcs.dll\0"
             VALUE "ProductName",      "VrHmcs\0"
             VALUE "ProductVersion",   "1.0.0.0\0"

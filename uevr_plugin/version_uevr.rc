@@ -17,7 +17,7 @@ BEGIN
             VALUE "FileDescription",  "VrHmcs UEVR Plugin - Stereo HMD Pose Publisher for Ace Combat 7\0"
             VALUE "FileVersion",      "1.0.0.0\0"
             VALUE "InternalName",     "VrHmcs_uevr\0"
-            VALUE "LegalCopyright",   "MIT License\0"
+            VALUE "LegalCopyright",   "Copyright (c) 2026 Fawwaz Shahrom (sincerity2103) (MITNC-1.1)\0"
             VALUE "OriginalFilename", "VrHmcs_uevr.dll\0"
             VALUE "ProductName",      "VrHmcs\0"
             VALUE "ProductVersion",   "1.0.0.0\0"
